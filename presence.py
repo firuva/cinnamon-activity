@@ -45,6 +45,27 @@ def load_assets() -> dict:
 ASSETS = load_assets()
 
 
+def system_label() -> str:
+    """OS name and version for the Cinnamon icon tooltip, e.g. 'Linux Mint 22.3 (Zena)'."""
+    info = {}
+    try:
+        with open("/etc/os-release", encoding="utf-8") as os_release:
+            for line in os_release:
+                key, sep, value = line.partition("=")
+                if sep:
+                    info[key] = value.strip().strip('"')
+    except OSError:
+        return "Linux"
+    name = info.get("PRETTY_NAME") or info.get("NAME") or "Linux"
+    codename = info.get("VERSION_CODENAME")
+    if codename and codename.capitalize() not in name:
+        name = f"{name} ({codename.capitalize()})"
+    return name
+
+
+OS_LABEL = system_label()
+
+
 @dataclass(frozen=True)
 class ActiveApp:
     name: str
@@ -127,7 +148,7 @@ def publish(
 ) -> None:
     uptime = uptime_label()
     large_image = os.getenv("DISCORD_IDLE_ASSET") or ASSETS["large"]
-    large_text = "Cinnamon Activity"
+    large_text = OS_LABEL
     small_image = None
     small_text = None
     if app is not None:
@@ -150,9 +171,9 @@ def publish(
             state=state,
             start=media.start_timestamp,
             large_image=media.art_url or large_image,
-            large_text=media.label[:128],
+            large_text=((media.artist or large_text) if media.art_url else large_text)[:128],
             small_image=small_image,
-            small_text=None,
+            small_text=small_text,
         )
         return
 
