@@ -14,7 +14,7 @@ from media import MediaInfo, current_media
 from tray import TrayController
 
 CLIENT_ID = "1587272745903853693"
-POLL_SECONDS = 1
+POLL_SECONDS = 3
 IDLE_REFRESH_SECONDS = 30
 
 # Large icon stays constant; small icon changes to the active app's hosted PNG.
