@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Cinnamon Activity
+Comment=Discord Rich Presence: uptime, active window, media and tray icon
+Exec="/media/nathan/projects120/Cinnamon Activity/run.sh"
+Path=/media/nathan/projects120/Cinnamon Activity
+Icon=discord
+Terminal=false
+Categories=Utility;
+StartupNotify=false
+X-GNOME-Autostart-enabled=true
+X-GNOME-Autostart-Delay=10
