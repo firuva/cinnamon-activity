@@ -203,19 +203,56 @@ def publish(
     )
 
 
+def close_rpc(rpc: Presence) -> None:
+    try:
+        rpc.clear()
+    except Exception:
+        pass
+    try:
+        rpc.close()
+    except Exception:
+        pass
+
+
 def connect_rpc() -> Presence:
-    """Wait for the Discord IPC socket, which may start after autostart."""
-    rpc = Presence(CLIENT_ID)
+    """Wait for the Discord IPC socket, which may start or restart at any time."""
     waiting = False
     while True:
+        rpc = Presence(CLIENT_ID)
         try:
             rpc.connect()
             return rpc
         except Exception:
+            close_rpc(rpc)
             if not waiting:
                 print("Ожидание запуска Discord...", flush=True)
                 waiting = True
             time.sleep(5)
+
+
+def publish_with_reconnect(
+    rpc: Presence,
+    app: ActiveApp | None,
+    app_started: float | None,
+    media: MediaInfo | None,
+) -> Presence:
+    """Reconnect to Discord IPC if the connection drops (e.g. Discord restarted)."""
+    try:
+        publish(rpc, app, app_started, media)
+        return rpc
+    except Exception as exc:
+        print(
+            f"Соединение с Discord потеряно ({type(exc).__name__}), переподключаемся...",
+            flush=True,
+        )
+        close_rpc(rpc)
+        new_rpc = connect_rpc()
+        print("Переподключено к Discord.", flush=True)
+        try:
+            publish(new_rpc, app, app_started, media)
+        except Exception:
+            pass
+        return new_rpc
 
 
 def run() -> None:
@@ -256,7 +293,7 @@ def run() -> None:
                     None if media else uptime,
                 )
                 if signature != last_published or now - last_app_refresh >= 30:
-                    publish(rpc, app, app_started, media)
+                    rpc = publish_with_reconnect(rpc, app, app_started, media)
                     last_published = signature
                     last_app_refresh = now
             elif (
@@ -264,7 +301,7 @@ def run() -> None:
                 or now - last_idle_refresh >= IDLE_REFRESH_SECONDS
                 or last_published is not None
             ):
-                publish(rpc, None, None, None)
+                rpc = publish_with_reconnect(rpc, None, None, None)
                 last_published = None
                 last_idle_uptime = uptime
                 last_idle_refresh = now
@@ -275,10 +312,7 @@ def run() -> None:
     finally:
         stop.set()
         tray.stop()
-        try:
-            rpc.clear()
-        finally:
-            rpc.close()
+        close_rpc(rpc)
         print("Активность сброшена.", flush=True)
 
 
