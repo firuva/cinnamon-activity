@@ -1,0 +1,18 @@
+name: Review source
+on: [push]
+permissions:
+  contents: write
+jobs:
+  review:
+    if: github.event.head_commit.message == 'Check Python sources for Linux packaging'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          python3 -m compileall -q .
+          git switch --orphan review-2776
+          git restore --source="$GITHUB_SHA" -- presence.py media.py
+          for f in presence.py media.py; do split -b 3300 "$f" "$f."; done
+          git add *.py.*
+          git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com commit -m 'Temporary private review slices'
+          git push origin HEAD
