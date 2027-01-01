@@ -49,6 +49,28 @@ def avatar_pixels(url):
         return icon.tobytes()
 
 
+def cover_pixels(url):
+    import ipaddress
+    import socket
+    from urllib.parse import urlsplit
+    u = urlsplit(url)
+    if u.scheme != 'https' or not u.hostname or u.username is not None or u.port not in (None,443):
+        raise ValueError('Invalid artwork URL')
+    if not all(ipaddress.ip_address(a[4][0]).is_global for a in socket.getaddrinfo(u.hostname,443)):
+        raise ValueError('Non-public artwork')
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+    with urllib.request.build_opener(NoRedirect).open(url, timeout=5) as response:
+        data = response.read(4194305)
+    if len(data)>4194304:
+        raise ValueError('Artwork too large')
+    with Image.open(io.BytesIO(data), formats=('JPEG','PNG','WEBP')) as src:
+        if src.width*src.height>12000000:
+            raise ValueError('Artwork too large')
+        return ImageOps.fit(src.convert('RGBA'),(46,46),method=Image.Resampling.LANCZOS).tobytes()
+
+
 def build_card(tray):
     from gi.repository import Gtk, Gdk, GdkPixbuf, GLib, Pango
     css = Gtk.CssProvider()
@@ -89,6 +111,37 @@ def build_card(tray):
     card.add(game)
     logo = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(tray.asset,46,46,True))
     game.add(logo)
+    fallback = logo.get_pixbuf()
+    wanted = [None]
+    loading = [False]
+    failed = [None, 0]
+
+    def finish_cover(url, pixels):
+        loading[0] = False
+        if not pixels:
+            failed[:] = [url, GLib.get_monotonic_time()+30000000]
+        if wanted[0] == url and pixels:
+            logo.set_from_pixbuf(GdkPixbuf.Pixbuf.new_from_bytes(
+                GLib.Bytes.new(pixels), GdkPixbuf.Colorspace.RGB, True, 8, 46, 46, 184))
+        return False
+
+    def load_cover(url):
+        try:
+            pixels = cover_pixels(url)
+        except Exception:
+            pixels = None
+        GLib.idle_add(finish_cover, url, pixels)
+
+    def update_cover(url):
+        if wanted[0] != url:
+            wanted[0] = url
+            logo.set_from_pixbuf(fallback)
+        if not url or loading[0] or logo.get_pixbuf() != fallback:
+            return
+        if failed[0] == url and GLib.get_monotonic_time() < failed[1]:
+            return
+        loading[0] = True
+        threading.Thread(target=load_cover, args=(url,), daemon=True).start()
     info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2)
     game.pack_start(info,True,True,0)
     kind = label(info,'kind')
@@ -135,6 +188,7 @@ def build_card(tray):
                 apply(url,cache[url])
             elif url:
                 threading.Thread(target=fetch,args=(url,),daemon=True).start()
+        update_cover(view[3].art_url if view and view[1] != 'hidden' and view[3] else None)
         text, ratio = activity(view)
         heading, title, subtitle = '', text, ''
         if view and view[1] != 'hidden':
