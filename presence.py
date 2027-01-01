@@ -9,7 +9,7 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from pypresence import ActivityType
+from pypresence import ActivityType, StatusDisplayType
 from discord_link import Presence
 
 from media import MediaInfo, current_media
@@ -204,6 +204,7 @@ def publish(
     rpc.update(
         buttons=updater.buttons(),
         activity_type=ActivityType.PLAYING,
+        status_display_type=StatusDisplayType.DETAILS if layout == 'compact' else None,
         details=details,
         state=state,
         start=int(time.time() - elapsed),
@@ -276,7 +277,11 @@ def run() -> None:
                 rpc.close()
                 rpc = last = None
                 retry = 0
-            if now >= retry and (last != signature or seek or now - refreshed >= 10):
+            # Don't refresh the previous compact status just before a new focus commits.
+            periodic = now - refreshed >= 10
+            if layout == 'compact' and not media and focus.pending is not None:
+                periodic = False
+            if now >= retry and (last != signature or seek or periodic):
                 try:
                     if rpc is None:
                         rpc = Presence(CLIENT_ID)
