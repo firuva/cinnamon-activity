@@ -15,6 +15,7 @@ from discord_link import Presence
 from media import MediaInfo, current_media
 from settings import Settings, CONFIG, save
 import updater
+from modes import lines
 from tray import TrayController
 
 CLIENT_ID = "1587272745903853693"
@@ -150,13 +151,14 @@ def publish(
     app: ActiveApp | None,
     app_started: float | None,
     media: MediaInfo | None,
+    layout='classic', mini_icon=True,
 ) -> None:
     uptime = uptime_label()
     large_image = os.getenv("DISCORD_IDLE_ASSET") or ASSETS["large"]
     large_text = OS_LABEL
     small_image = None
     small_text = None
-    if app is not None and media is None:
+    if mini_icon and app is not None and media is None:
         small_image = (
             os.getenv(f"DISCORD_ASSET_{app.app_id.upper()}")
             or ASSETS["small"].get(app.app_id)
@@ -198,11 +200,12 @@ def publish(
         return
 
     elapsed = int(time.monotonic() - (app_started or time.monotonic()))
+    details, state = lines(layout, app.name, uptime, format_duration(elapsed))
     rpc.update(
-            buttons=updater.buttons(),
+        buttons=updater.buttons(),
         activity_type=ActivityType.PLAYING,
-        details=f"{app.name[:100]} · {uptime}",
-        state=f"В приложении: {format_duration(elapsed)}",
+        details=details,
+        state=state,
         start=int(time.time() - elapsed),
         large_image=large_image,
         large_text=large_text,
@@ -264,8 +267,9 @@ def run() -> None:
                 if mode == 'afk' and not media:
                     app = started = None
             cfg.count(app,mode)
+            layout, mini = cfg.data["layout"], cfg.data["mini_icon"]
             signature = (app.app_id if app else None, started,
-                         (media.label, media.art_url, media.is_video, media.length) if media else None, mode, updater.PUBLIC_VERSION)
+                         (media.label, media.art_url, media.is_video, media.length) if media else None, mode, updater.PUBLIC_VERSION, layout, mini)
             seek = media and last and last[2] and abs(media.start_timestamp - previous_start) > 2
             if rpc is not None and rpc.disconnected():
                 cfg.view = None
@@ -282,7 +286,7 @@ def run() -> None:
                     elif mode == 'afk' and not media:
                         rpc.update(buttons=updater.buttons(), details='AFK · Отошёл', large_image=ASSETS['large'])
                     else:
-                        publish(rpc, app, started, media)
+                        publish(rpc, app, started, media, layout, mini)
                     previous_start = media.start_timestamp if media else 0
                     last, refreshed = signature, now
                 except Exception as exc:

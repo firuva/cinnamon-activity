@@ -6,6 +6,7 @@ gi.require_version('Gtk','3.0')
 from gi.repository import Gtk, GLib
 from settings import AUTO, IMAGE, startup
 import updater
+from modes import MODES, lines
 
 
 class TrayController:
@@ -31,7 +32,10 @@ class TrayController:
         self.icon.set_visible(True)
         self.icon.connect('activate',lambda *_:w.present())
         menu = self.menu = Gtk.Menu()
-        for title, fn in [('Настройки',w.present),('Приватный режим',None),('Обновления',self.check),('Выход',self.quit)]:
+        def open_modes():
+            w.present()
+            self.tabs.set_current_page(3)
+        for title, fn in [('Настройки',w.present),('Режимы',open_modes),('Приватный режим',None),('Обновления',self.check),('Выход',self.quit)]:
             if fn:
                 item = Gtk.MenuItem(label=title)
                 item.connect('activate',lambda _,f=fn:f())
@@ -108,6 +112,31 @@ class TrayController:
         self.button.connect('clicked',lambda *_:self.check(install=True))
         service.add(self.button)
         service.add(self.note)
+        modes = page('Режимы')
+        modes.add(label('Как показывать приложение в Discord'))
+        chooser = Gtk.ComboBoxText()
+        for key, title in MODES:
+            chooser.append(key, title)
+        if not chooser.set_active_id(self.cfg.data['layout']):
+            chooser.set_active_id('classic')
+        modes.add(chooser)
+        frame = Gtk.Frame(label=' Пример статуса ')
+        sample = label('')
+        sample.set_margin_start(12)
+        sample.set_margin_top(9)
+        sample.set_margin_bottom(9)
+        frame.add(sample)
+        modes.add(frame)
+        def preview(combo, write=True):
+            key = combo.get_active_id()
+            if write:
+                self.cfg.set('layout',key)
+            top, bottom = lines(key,'Firefox','Аптайм: 03:12:08','00:18:42')
+            sample.set_text(top + ('\\n'+bottom if bottom else ''))
+        chooser.connect('changed',preview)
+        preview(chooser,False)
+        setting(modes,'mini_icon','Показывать мини-иконку приложения')
+        modes.add(label('Во время музыки и видео мини-иконка всегда скрыта.'))
         self.tabs = tabs
         done = Gtk.Button(label='Свернуть в трей')
         done.connect('clicked',lambda *_:w.hide())
