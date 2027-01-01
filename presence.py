@@ -11,6 +11,7 @@ from pathlib import Path
 from pypresence import ActivityType, Presence
 
 from media import MediaInfo, current_media
+from settings import Settings, CONFIG, save
 from tray import TrayController
 
 CLIENT_ID = "1587272745903853693"
@@ -165,7 +166,7 @@ def publish(
         details = media.title[:128] if media.is_video else f"♪ {media.title}"[:128]
         state = (
             media.artist[:128] if media.artist else media.progress
-        ) if media.is_video else media.progress
+        ) if media.is_video else (media.artist or media.progress)
         rpc.update(
             activity_type=ActivityType.WATCHING if media.is_video else ActivityType.LISTENING,
             details=details,
@@ -220,7 +221,8 @@ def close_rpc(rpc: Presence) -> None:
 def run() -> None:
     enabled, stop = threading.Event(), threading.Event()
     enabled.set()
-    tray = TrayController(enabled, stop)
+    cfg = Settings()
+    tray = TrayController(enabled, stop, cfg)
     tray.start()
     snapshot = None
 
@@ -228,7 +230,7 @@ def run() -> None:
         nonlocal snapshot
         while not stop.is_set():
             try:
-                item = current_media() if enabled.is_set() else None
+                item = current_media() if enabled.is_set() and cfg.data["media"] and not cfg.private else None
                 snapshot = (time.monotonic(), item)
             except Exception as exc:
                 snapshot = None
@@ -243,22 +245,34 @@ def run() -> None:
     try:
         while not stop.is_set():
             now = time.monotonic()
-            if enabled.is_set():
-                app, started = focus.sample(active_app(), time.monotonic())
-                data = snapshot
-                media = data[1] if data and now - data[0] < 7 else None
-            else:
-                focus = Focus()
+            raw = active_app()
+            mode = cfg.observe(raw)
+            data = snapshot
+            media = data[1] if cfg.data['media'] and data and now-data[0]<7 else None
+            if mode == 'hidden':
+                enabled.clear()
                 snapshot = app = started = media = None
+                focus = Focus()
+            else:
+                enabled.set()
+                app, started = focus.sample(raw, time.monotonic())
+                if mode == 'afk' and not media:
+                    app = started = None
+            cfg.count(app,mode)
             signature = (app.app_id if app else None, started,
-                         (media.label, media.art_url, media.is_video, media.length) if media else None)
+                         (media.label, media.art_url, media.is_video, media.length) if media else None, mode)
             seek = media and last and last[2] and abs(media.start_timestamp - previous_start) > 2
             if now >= retry and (last != signature or seek or now - refreshed >= (10 if app or media else 30)):
                 try:
                     if rpc is None:
                         rpc = Presence(CLIENT_ID)
                         rpc.connect()
-                    publish(rpc, app, started, media)
+                    if mode == 'hidden':
+                        rpc.clear()
+                    elif mode == 'afk' and not media:
+                        rpc.update(details='AFK · Отошёл', large_image=ASSETS['large'])
+                    else:
+                        publish(rpc, app, started, media)
                     previous_start = media.start_timestamp if media else 0
                     last, refreshed = signature, now
                 except Exception as exc:
@@ -273,6 +287,8 @@ def run() -> None:
     finally:
         stop.set()
         tray.stop()
+        if cfg.data["stats"]:
+            save(CONFIG,cfg.data)
         if rpc is not None:
             close_rpc(rpc)
 

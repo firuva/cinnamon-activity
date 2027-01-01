@@ -1,0 +1,50 @@
+import hashlib
+import json
+import os
+import re
+import tempfile
+import urllib.request
+from pathlib import Path
+from settings import IMAGE
+
+API = 'https://api.github.com/repos/firuva/cinnamon-activity/releases/latest'
+VERSION = os.getenv('CINNAMON_ACTIVITY_BUILD','0.0.0')
+NAME = 'Cinnamon-Activity-x86_64.AppImage'
+
+
+def latest():
+    with urllib.request.urlopen(API, timeout=10) as r:
+        release = json.load(r)
+    tag = release['tag_name']
+    if not re.fullmatch(r'v\d+\.\d+\.\d+', tag):
+        raise ValueError('Версия неизвестна')
+    if tuple(map(int,tag[1:].split('.'))) <= tuple(map(int,VERSION.split('.'))):
+        return None
+    asset = next(a for a in release['assets'] if a['name']==NAME)
+    if asset['browser_download_url'] != 'https://github.com/firuva/cinnamon-activity/releases/download/'+tag+'/'+NAME:
+        raise ValueError('Некорректный адрес')
+    return tag, asset
+
+
+def install(asset):
+    path = Path(IMAGE)
+    if not IMAGE or not path.is_file() or path.is_symlink():
+        raise ValueError('Запустите AppImage')
+    tmp = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as out:
+            tmp = Path(out.name)
+            digest = hashlib.sha256()
+            with urllib.request.urlopen(asset['browser_download_url'], timeout=25) as r:
+                while chunk := r.read(262144):
+                    out.write(chunk)
+                    digest.update(chunk)
+                    if out.tell() > asset['size']:
+                        raise ValueError('Размер')
+        if tmp.stat().st_size != asset['size'] or 'sha256:'+digest.hexdigest()!=asset.get('digest'):
+            raise ValueError('Контрольная сумма')
+        tmp.chmod(0o755)
+        tmp.replace(path)
+    finally:
+        if tmp:
+            tmp.unlink(missing_ok=True)

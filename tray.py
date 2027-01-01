@@ -1,65 +1,164 @@
-"""Small GTK status-icon tray and context menu for Cinnamon/X11."""
-
+import sys
 import threading
 from pathlib import Path
-
 import gi
-
-gi.require_version("Gtk", "3.0")
-from gi.repository import GLib, Gtk
+gi.require_version('Gtk','3.0')
+from gi.repository import Gtk, GLib
+from settings import AUTO, IMAGE, startup
+import updater
 
 
 class TrayController:
-    def __init__(self, enabled: threading.Event, stop: threading.Event) -> None:
-        self.enabled = enabled
-        self.stop_event = stop
-        self.thread: threading.Thread | None = None
-        self.icon = None
-        self.menu = None
-        self.toggle = None
+    def __init__(self, enabled, stop, config):
+        self.enabled, self.stop_event, self.cfg = enabled, stop, config
+        self.asset = str(Path(__file__).resolve().parent/'assets'/'app.png')
+        self.busy = False
+        self.release = None
 
-    def start(self) -> None:
-        self.thread = threading.Thread(target=self._run, daemon=True)
+    def start(self):
+        self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
 
-    def _run(self) -> None:
-        self.icon = Gtk.StatusIcon.new_from_file(str(Path(__file__).resolve().parent / "assets" / "app.png"))
-        self.icon.set_tooltip_text("Cinnamon Activity")
+    def run(self):
+        Gtk.Settings.get_default().set_property('gtk-application-prefer-dark-theme', True)
+        w = self.window = Gtk.Window(title='Cinnamon Activity')
+        w.set_icon_from_file(self.asset)
+        w.set_default_size(460, 490)
+        w.connect('delete-event', lambda win,*_: win.hide_on_delete())
+        self.icon = Gtk.StatusIcon.new_from_file(self.asset)
+        self.icon.set_tooltip_text('Cinnamon Activity')
         self.icon.set_visible(True)
-        self.icon.connect("popup-menu", self._popup_menu)
-        self.icon.connect("activate", self._show_menu)
-
-        self.menu = Gtk.Menu()
-        self.toggle = Gtk.CheckMenuItem(label="Показывать активность")
-        self.toggle.set_active(self.enabled.is_set())
-        self.toggle.connect("toggled", self._toggle)
-        self.menu.append(self.toggle)
-
-        quit_item = Gtk.MenuItem(label="Выход")
-        quit_item.connect("activate", self._quit)
-        self.menu.append(quit_item)
-        self.menu.show_all()
+        self.icon.connect('activate',lambda *_:w.present())
+        menu = self.menu = Gtk.Menu()
+        for title, fn in [('Настройки',w.present),('Приватный режим',None),('Обновления',self.check),('Выход',self.quit)]:
+            if fn:
+                item = Gtk.MenuItem(label=title)
+                item.connect('activate',lambda _,f=fn:f())
+            else:
+                item = self.quick = Gtk.CheckMenuItem(label=title)
+                item.connect('toggled',lambda b:self.privacy.set_active(b.get_active()))
+            menu.append(item)
+        menu.show_all()
+        self.icon.connect('popup-menu',lambda _,b,t:menu.popup(None,None,None,None,b,t))
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=12,margin=20)
+        w.add(box)
+        def label(text):
+            return Gtk.Label(label=text,xalign=0,wrap=True)
+        title = label('')
+        title.set_markup('<b><big>Cinnamon Activity</big></b>   '+updater.VERSION)
+        box.add(title)
+        tabs = Gtk.Notebook()
+        box.pack_start(tabs,True,True,0)
+        def page(text):
+            pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=9,margin=14)
+            tabs.append_page(pane,Gtk.Label(label=text))
+            return pane
+        def toggle(pane,text,value,callback):
+            b = Gtk.CheckButton(label=text)
+            b.set_active(value)
+            b.connect('toggled',lambda x:callback(x.get_active()))
+            pane.add(b)
+            return b
+        main = page('Активность')
+        def private(on):
+            self.cfg.private = on
+            self.quick.set_active(on)
+            self.icon.set_tooltip_text('Приватный режим' if on else 'Cinnamon Activity')
+        self.privacy = toggle(main,'Скрыть активность до выключения режима',False,private)
+        def setting(pane,key,text):
+            toggle(pane,text,self.cfg.data[key],lambda on:self.cfg.set(key,on))
+        setting(main,'media','Показывать музыку и видео')
+        setting(main,'afk','AFK через 5 минут без ввода')
+        main.add(label('Скрытые приложения (ID через запятую)'))
+        entry = Gtk.Entry()
+        entry.set_placeholder_text('firefox, telegramdesktop')
+        entry.set_text(self.cfg.data['hidden'])
+        entry.connect('changed',lambda e:self.cfg.set('hidden',e.get_text()))
+        main.add(entry)
+        active = label('')
+        main.add(active)
+        main.add(label('Закрытие окна сворачивает приложение в трей.'))
+        stats = page('Время')
+        setting(stats,'stats','Считать время локально (выкл. удаляет данные)')
+        stats.add(label('Сегодня / последние 7 дней'))
+        report = label('')
+        stats.add(report)
+        def refresh():
+            if w.get_visible():
+                active.set_text('ID окна: '+(self.cfg.current or 'нет'))
+                report.set_text(self.cfg.report())
+            return True
+        GLib.timeout_add_seconds(2,refresh)
+        service = page('Система')
+        setting(service,'updates','Проверять GitHub при запуске и каждые 6 ч')
+        self.note = label('')
+        def boot(on):
+            try:
+                startup(on)
+            except (OSError, ValueError):
+                self.note.set_text('Не удалось изменить автозапуск')
+                bootbox.set_active(AUTO.exists())
+        bootbox = toggle(service,'Автозапуск в трее',AUTO.exists(),boot)
+        bootbox.set_sensitive(bool(IMAGE))
+        self.button = Gtk.Button(label='Проверить обновления')
+        self.button.connect('clicked',lambda *_:self.check())
+        service.add(self.button)
+        service.add(self.note)
+        self.tabs = tabs
+        done = Gtk.Button(label='Свернуть в трей')
+        done.connect('clicked',lambda *_:w.hide())
+        box.add(done)
+        box.show_all()
+        if '--tray' not in sys.argv:
+            w.show()
+        def auto():
+            if self.cfg.data['updates'] and not self.release:
+                self.check(True)
+            return True
+        GLib.timeout_add_seconds(21600,auto)
+        auto()
         Gtk.main()
 
-    def _popup_menu(self, _icon, button: int, activate_time: int) -> None:
-        if self.menu:
-            self.menu.popup(None, None, None, None, button, activate_time)
+    def check(self, automatic=False):
+        if not automatic:
+            self.window.present()
+            self.tabs.set_current_page(2)
+        if self.busy:
+            return
+        self.busy = True
+        self.button.set_sensitive(False)
+        target = self.release
+        self.note.set_text('Установка…' if target else 'Проверка GitHub…')
+        def finish(result,error):
+            self.busy = False
+            self.button.set_sensitive(True)
+            if error:
+                self.note.set_text('Ошибка: '+error)
+            elif target:
+                self.note.set_text('Готово. Выйдите через трей и запустите AppImage снова.')
+                self.button.set_sensitive(False)
+                self.release = None
+                self.busy = True
+            elif result:
+                self.release = result
+                self.button.set_label('Установить '+result[0])
+                self.note.set_text('Доступна новая версия')
+                self.icon.set_tooltip_text('Cinnamon Activity: доступна '+result[0])
+            else:
+                self.note.set_text('Установлена последняя версия')
+        def work():
+            try:
+                result = updater.install(target[1]) if target else updater.latest()
+                GLib.idle_add(finish,result,None)
+            except Exception as exc:
+                GLib.idle_add(finish,None,str(exc)[:120] or type(exc).__name__)
+        threading.Thread(target=work,daemon=True).start()
 
-    def _show_menu(self, _icon) -> None:
-        if self.menu:
-            self.menu.popup(None, None, None, None, 0, Gtk.get_current_event_time())
-
-    def _toggle(self, item: Gtk.CheckMenuItem) -> None:
-        if item.get_active():
-            self.enabled.set()
-        else:
-            self.enabled.clear()
-
-    def _quit(self, _item: Gtk.MenuItem) -> None:
+    def quit(self):
         self.stop_event.set()
         Gtk.main_quit()
 
-    def stop(self) -> None:
-        if self.thread and self.thread.is_alive():
+    def stop(self):
+        if self.thread.is_alive():
             GLib.idle_add(Gtk.main_quit)
             self.thread.join(timeout=3)
