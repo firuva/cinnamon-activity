@@ -14,7 +14,8 @@ from media import MediaInfo, current_media
 from tray import TrayController
 
 CLIENT_ID = "1587272745903853693"
-POLL_SECONDS = 3
+from focus import Focus
+POLL_SECONDS = 0.5
 IDLE_REFRESH_SECONDS = 30
 
 # Large icon stays constant; small icon changes to the active app's hosted PNG.
@@ -95,12 +96,12 @@ def active_app() -> ActiveApp | None:
     """Return the active X11 application using its stable WM_CLASS."""
     try:
         window_id = subprocess.check_output(
-            ["xdotool", "getactivewindow"], text=True, stderr=subprocess.DEVNULL
+            ["xdotool", "getactivewindow"], text=True, stderr=subprocess.DEVNULL, timeout=0.6, errors="replace"
         ).strip()
         windows = subprocess.check_output(
-            ["wmctrl", "-lx"], text=True, stderr=subprocess.DEVNULL
+            ["wmctrl", "-lx"], text=True, stderr=subprocess.DEVNULL, timeout=0.6, errors="replace"
         ).splitlines()
-    except (FileNotFoundError, subprocess.CalledProcessError):
+    except (OSError, subprocess.SubprocessError):
         return None
 
     try:
@@ -214,106 +215,61 @@ def close_rpc(rpc: Presence) -> None:
         pass
 
 
-def connect_rpc() -> Presence:
-    """Wait for the Discord IPC socket, which may start or restart at any time."""
-    waiting = False
-    while True:
-        rpc = Presence(CLIENT_ID)
-        try:
-            rpc.connect()
-            return rpc
-        except Exception:
-            close_rpc(rpc)
-            if not waiting:
-                print("Ожидание запуска Discord...", flush=True)
-                waiting = True
-            time.sleep(5)
-
-
-def publish_with_reconnect(
-    rpc: Presence,
-    app: ActiveApp | None,
-    app_started: float | None,
-    media: MediaInfo | None,
-) -> Presence:
-    """Reconnect to Discord IPC if the connection drops (e.g. Discord restarted)."""
-    try:
-        publish(rpc, app, app_started, media)
-        return rpc
-    except Exception as exc:
-        print(
-            f"Соединение с Discord потеряно ({type(exc).__name__}), переподключаемся...",
-            flush=True,
-        )
-        close_rpc(rpc)
-        new_rpc = connect_rpc()
-        print("Переподключено к Discord.", flush=True)
-        try:
-            publish(new_rpc, app, app_started, media)
-        except Exception:
-            pass
-        return new_rpc
-
-
 def run() -> None:
-    rpc = connect_rpc()
-    print("Подключено к Discord. Ctrl+C — выход.", flush=True)
-
-    enabled = threading.Event()
+    enabled, stop = threading.Event(), threading.Event()
     enabled.set()
-    stop = threading.Event()
     tray = TrayController(enabled, stop)
     tray.start()
+    snapshot = None
 
-    previous_app_id: str | None = None
-    app_started: float | None = None
-    last_idle_refresh = 0.0
-    last_idle_uptime: str | None = None
-    last_app_refresh = 0.0
-    last_published: tuple | None = None
+    def poll_media():
+        nonlocal snapshot
+        while not stop.is_set():
+            try:
+                item = current_media() if enabled.is_set() else None
+                snapshot = (time.monotonic(), item)
+            except Exception as exc:
+                snapshot = None
+                print('MPRIS:', type(exc).__name__, flush=True)
+            stop.wait(2)
+
+    threading.Thread(target=poll_media, daemon=True).start()
+    focus = Focus()
+    rpc = last = None
+    retry = refreshed = 0
     try:
         while not stop.is_set():
-            app = active_app() if enabled.is_set() else None
-            app_id = app.app_id if app else None
-            if app_id != previous_app_id:
-                app_started = time.monotonic() if app else None
-                previous_app_id = app_id
-                last_published = None
-
-            media = current_media() if enabled.is_set() else None
             now = time.monotonic()
-            uptime = format_duration(system_uptime_seconds())
-            if app or media:
-                label = elapsed_label(app_started or now)
-                signature = (
-                    app_id,
-                    media.label if media else label,
-                    media.art_url if media else None,
-                    media.position // 1_000_000 if media else None,
-                    None if media else uptime,
-                )
-                if signature != last_published or now - last_app_refresh >= 30:
-                    rpc = publish_with_reconnect(rpc, app, app_started, media)
-                    last_published = signature
-                    last_app_refresh = now
-            elif (
-                uptime != last_idle_uptime
-                or now - last_idle_refresh >= IDLE_REFRESH_SECONDS
-                or last_published is not None
-            ):
-                rpc = publish_with_reconnect(rpc, None, None, None)
-                last_published = None
-                last_idle_uptime = uptime
-                last_idle_refresh = now
-
+            if enabled.is_set():
+                app, started = focus.sample(active_app(), time.monotonic())
+                data = snapshot
+                media = data[1] if data and now - data[0] < 7 else None
+            else:
+                focus = Focus()
+                snapshot = app = started = media = None
+            signature = (app.app_id if app else None, started,
+                         (media.label, media.art_url, media.is_video) if media else None)
+            if now >= retry and (last != signature or now - refreshed >= (10 if app or media else 30)):
+                try:
+                    if rpc is None:
+                        rpc = Presence(CLIENT_ID)
+                        rpc.connect()
+                    publish(rpc, app, started, media)
+                    last, refreshed = signature, now
+                except Exception as exc:
+                    print('Discord IPC:', type(exc).__name__, flush=True)
+                    if rpc is not None:
+                        close_rpc(rpc)
+                    rpc = last = None
+                    retry = time.monotonic() + 5
             stop.wait(POLL_SECONDS)
     except KeyboardInterrupt:
         pass
     finally:
         stop.set()
         tray.stop()
-        close_rpc(rpc)
-        print("Активность сброшена.", flush=True)
+        if rpc is not None:
+            close_rpc(rpc)
 
 
 if __name__ == "__main__":

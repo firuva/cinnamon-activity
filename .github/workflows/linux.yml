@@ -1,0 +1,53 @@
+name: Linux AppImage
+on:
+  push:
+    branches: [main]
+    paths: ['*.py', '.github/workflows/linux.yml', 'requirements.txt']
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Dependencies
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y python3-venv python3-gi gir1.2-gtk-3.0 xdotool wmctrl xvfb xauth
+          /usr/bin/python3 -m venv --system-site-packages env
+          env/bin/pip install -r requirements.txt pillow pyinstaller
+      - name: Test and package
+        run: |
+          env/bin/python -m unittest discover
+          env/bin/python -m PyInstaller --noconfirm --onedir --name CinnamonActivity --add-data 'assets:assets' presence.py
+          mkdir -p AppDir/usr/bin AppDir/usr/lib
+          cp -r dist/CinnamonActivity AppDir/usr/
+          cp /usr/bin/{wmctrl,xdotool} AppDir/usr/bin/
+          cp -L /usr/lib/x86_64-linux-gnu/libxdo.so.3 AppDir/usr/lib/
+          cp assets/app.png AppDir/cinnamon.png
+          cat >AppDir/AppRun <<'EOF'
+          #!/bin/sh
+          set -eu
+          cd "$(dirname "$(readlink -f "$0")")"
+          export PATH="$PWD/usr/bin:$PATH"
+          export LD_LIBRARY_PATH="$PWD/usr/lib:${LD_LIBRARY_PATH:-}"
+          exec ./usr/CinnamonActivity/CinnamonActivity "$@"
+          EOF
+          chmod +x AppDir/AppRun
+          printf '%s\n' '[Desktop Entry]' 'Type=Application' 'Name=Cinnamon Activity' 'Exec=CinnamonActivity' 'Icon=cinnamon' 'Categories=Utility;' >AppDir/cinnamon.desktop
+          curl -fLsS --retry 3 https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-x86_64.AppImage -o tool
+          chmod +x tool
+          ARCH=x86_64 ./tool --appimage-extract-and-run AppDir Cinnamon-Activity-x86_64.AppImage
+          ./Cinnamon-Activity-x86_64.AppImage --appimage-extract >/dev/null
+          status=0
+          xvfb-run -a timeout 8s ./squashfs-root/AppRun >smoke.log 2>&1 || status=$?
+          cat smoke.log
+          test "$status" = 124
+          ! grep -q Traceback smoke.log
+          sha256sum Cinnamon*.AppImage > SHA256SUMS
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v1.0.${{ github.run_number }}" --target "$GITHUB_SHA" --title "Cinnamon Activity · Linux x86_64" --notes "Cinnamon/X11. Переключение статуса через 10 секунд, фоновая обработка медиа и восстановление связи с Discord. Запуск: chmod +x Cinnamon-Activity-x86_64.AppImage && ./Cinnamon-Activity-x86_64.AppImage. Для медиа нужны busctl и curl." Cinnamon*.AppImage SHA256SUMS
