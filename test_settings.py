@@ -25,11 +25,16 @@ class SettingsTest(unittest.TestCase):
             dest = Path(d)/'test.AppImage'
             dest.write_bytes(b'old')
             asset = dict(size=3, digest='invalid', browser_download_url='test')
-            with patch('updater.IMAGE',str(dest)), patch('updater.urllib.request.urlopen',side_effect=lambda *a,**k:io.BytesIO(b'new')):
+            with patch('updater.probe') as probe, patch('updater.IMAGE',str(dest)), patch('updater.urllib.request.urlopen',side_effect=lambda *a,**k:io.BytesIO(b'new')):
                 with self.assertRaises(ValueError):
                     updater.install(asset)
                 self.assertEqual(dest.read_bytes(),b'old')
                 asset['digest'] = 'sha256:'+hashlib.sha256(b'new').hexdigest()
+                probe.side_effect = OSError('failed launch')
+                with self.assertRaises(OSError):
+                    updater.install(asset)
+                self.assertEqual(dest.read_bytes(), b'old')
+                probe.side_effect = None
                 updater.install(asset)
                 self.assertEqual(dest.read_bytes(),b'new')
 

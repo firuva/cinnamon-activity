@@ -1,5 +1,6 @@
 """Discord Rich Presence for Linux uptime, foreground apps, and MPRIS."""
 
+import sys
 import json
 import os
 import subprocess
@@ -224,6 +225,7 @@ def run() -> None:
     enabled, stop = threading.Event(), threading.Event()
     enabled.set()
     cfg = Settings()
+    cfg.private = cfg.private or "--private" in sys.argv
     tray = TrayController(enabled, stop, cfg)
     tray.start()
     snapshot = None
@@ -295,5 +297,15 @@ def run() -> None:
             close_rpc(rpc)
 
 
+    if tray.restart_requested is True:
+        updater.restart(cfg.private)
+
+
 if __name__ == "__main__":
-    run()
+    if '--check-update' in sys.argv:
+        from gi.repository import Gtk
+        if not Gtk.init_check()[0]:
+            raise SystemExit(1)
+        Gtk.Window().destroy()
+    else:
+        run()

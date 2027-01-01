@@ -1,3 +1,4 @@
+import subprocess
 import hashlib
 import json
 import os
@@ -43,6 +44,27 @@ def latest():
     return tag, asset
 
 
+def clean_env():
+    env = os.environ.copy()
+    for key in ('APPDIR','APPIMAGE','ARGV0','OWD','CINNAMON_ACTIVITY_BUILD'):
+        env.pop(key,None)
+    env['PYINSTALLER_RESET_ENVIRONMENT'] = '1'
+    env['LD_LIBRARY_PATH'] = os.environ.get('CA_ORIG_LIB','')
+    env['PATH'] = os.environ.get('CA_ORIG_PATH','/usr/local/bin:/usr/bin:/bin')
+    return env
+
+
+def probe(tmp):
+    subprocess.run([str(tmp),'--check-update'],env=clean_env(),cwd=tmp.parent,
+                   timeout=25,check=True)
+
+
+def restart(private):
+    args = [IMAGE] + (['--private'] if private else [])
+    os.chdir(str(Path(IMAGE).parent))
+    os.execve(IMAGE, args, clean_env())
+
+
 def install(asset):
     path = Path(IMAGE)
     if not IMAGE or not path.is_file() or path.is_symlink():
@@ -61,6 +83,7 @@ def install(asset):
         if tmp.stat().st_size != asset['size'] or 'sha256:'+digest.hexdigest()!=asset.get('digest'):
             raise ValueError('Контрольная сумма')
         tmp.chmod(0o755)
+        probe(tmp)
         tmp.replace(path)
     finally:
         if tmp:

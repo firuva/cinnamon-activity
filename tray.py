@@ -12,6 +12,7 @@ class TrayController:
     def __init__(self, enabled, stop, config):
         self.enabled, self.stop_event, self.cfg = enabled, stop, config
         self.asset = str(Path(__file__).resolve().parent/'assets'/'app.png')
+        self.restart_requested = False
         self.busy = False
         self.release = None
 
@@ -75,6 +76,7 @@ class TrayController:
         entry.set_text(self.cfg.data['hidden'])
         entry.connect('changed',lambda e:self.cfg.set('hidden',e.get_text()))
         main.add(entry)
+        self.privacy.set_active(self.cfg.private)
         active = label('')
         main.add(active)
         main.add(label('Закрытие окна сворачивает приложение в трей.'))
@@ -101,7 +103,7 @@ class TrayController:
         bootbox = toggle(service,'Автозапуск в трее',AUTO.exists(),boot)
         bootbox.set_sensitive(bool(IMAGE))
         self.button = Gtk.Button(label='Проверить обновления')
-        self.button.connect('clicked',lambda *_:self.check())
+        self.button.connect('clicked',lambda *_:self.check(install=True))
         service.add(self.button)
         service.add(self.note)
         self.tabs = tabs
@@ -119,7 +121,7 @@ class TrayController:
         auto()
         Gtk.main()
 
-    def check(self, automatic=False):
+    def check(self, automatic=False, install=False):
         if not automatic:
             self.window.present()
             self.tabs.set_current_page(2)
@@ -127,6 +129,8 @@ class TrayController:
             return
         self.busy = True
         self.button.set_sensitive(False)
+        if self.release and not install:
+            return
         target = self.release
         self.note.set_text('Установка…' if target else 'Проверка GitHub…')
         def finish(result,error):
@@ -135,7 +139,8 @@ class TrayController:
             if error:
                 self.note.set_text('Ошибка: '+error)
             elif target:
-                self.note.set_text('Готово. Выйдите через трей и запустите AppImage снова.')
+                self.restart_requested = True
+                self.quit()
                 self.button.set_sensitive(False)
                 self.release = None
                 self.busy = True
@@ -144,6 +149,16 @@ class TrayController:
                 self.button.set_label('Установить '+result[0])
                 self.note.set_text('Доступна новая версия')
                 self.icon.set_tooltip_text('Cinnamon Activity: доступна '+result[0])
+                dialog = Gtk.MessageDialog(transient_for=self.window, modal=True,
+                    message_type=Gtk.MessageType.INFO, buttons=Gtk.ButtonsType.NONE,
+                    text='Доступна Cinnamon Activity '+result[0])
+                dialog.format_secondary_text('Скачать обновление и перезапустить программу?')
+                dialog.add_button('Позже',Gtk.ResponseType.CANCEL)
+                dialog.add_button('Обновить',Gtk.ResponseType.OK)
+                answer = dialog.run()
+                dialog.destroy()
+                if answer == Gtk.ResponseType.OK:
+                    self.check(install=True)
             else:
                 self.note.set_text('Установлена последняя версия')
         def work():

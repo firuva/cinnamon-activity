@@ -39,6 +39,8 @@ jobs:
           set -eu
           cd "$(dirname "$(readlink -f "$0")")"
           export CINNAMON_ACTIVITY_BUILD=1.0.${{ github.run_number }}
+          export CA_ORIG_PATH="$PATH"
+          export CA_ORIG_LIB="${LD_LIBRARY_PATH:-}"
           export PATH="$PWD/usr/bin:$PATH"
           export LD_LIBRARY_PATH="$PWD/usr/lib:${LD_LIBRARY_PATH:-}"
           exec ./usr/CinnamonActivity/CinnamonActivity "$@"
@@ -49,6 +51,7 @@ jobs:
           chmod +x tool
           ARCH=x86_64 ./tool --appimage-extract-and-run AppDir Cinnamon-Activity-x86_64.AppImage
           ./Cinnamon-Activity-x86_64.AppImage --appimage-extract >/dev/null
+          xvfb-run -a ./squashfs-root/AppRun --check-update
           status=0
           xvfb-run -a timeout 8s ./squashfs-root/AppRun >smoke.log 2>&1 || status=$?
           cat smoke.log
@@ -58,4 +61,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" --target "$GITHUB_SHA" --title "Cinnamon Activity · Linux x86_64" --notes "Cinnamon/X11. Кнопки репозитория и загрузки в Discord, превью YouTube по ID, название музыки без расширения, одна шкала времени и обложка без мини-иконки. Запуск: chmod +x Cinnamon-Activity-x86_64.AppImage && ./Cinnamon-Activity-x86_64.AppImage. Для медиа нужны busctl." Cinnamon*.AppImage
+          gh release create "v1.0.${{ github.run_number }}" --target "$GITHUB_SHA" --title "Cinnamon Activity · Linux x86_64" --notes "Cinnamon/X11. Обновление с проверкой запуска и перезапуском, кнопки репозитория и загрузки в Discord, превью YouTube по ID, название музыки без расширения, одна шкала времени и обложка без мини-иконки. Запуск: chmod +x Cinnamon-Activity-x86_64.AppImage && ./Cinnamon-Activity-x86_64.AppImage. Для медиа нужны busctl." Cinnamon*.AppImage
