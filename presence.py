@@ -152,7 +152,7 @@ def publish(
     large_text = OS_LABEL
     small_image = None
     small_text = None
-    if app is not None:
+    if app is not None and not (media and media.is_video):
         small_image = (
             os.getenv(f"DISCORD_ASSET_{app.app_id.upper()}")
             or ASSETS["small"].get(app.app_id)
@@ -171,6 +171,8 @@ def publish(
             details=details,
             state=state,
             start=media.start_timestamp,
+            end=(media.start_timestamp + max(1, media.length // 1_000_000)
+                 if media.length and media.length > 0 else None),
             large_image=media.art_url or large_image,
             large_text=((media.artist or large_text) if media.art_url else large_text)[:128],
             small_image=small_image,
@@ -231,11 +233,12 @@ def run() -> None:
             except Exception as exc:
                 snapshot = None
                 print('MPRIS:', type(exc).__name__, flush=True)
-            stop.wait(2)
+            stop.wait(0.75)
 
     threading.Thread(target=poll_media, daemon=True).start()
     focus = Focus()
     rpc = last = None
+    previous_start = 0
     retry = refreshed = 0
     try:
         while not stop.is_set():
@@ -248,13 +251,15 @@ def run() -> None:
                 focus = Focus()
                 snapshot = app = started = media = None
             signature = (app.app_id if app else None, started,
-                         (media.label, media.art_url, media.is_video) if media else None)
-            if now >= retry and (last != signature or now - refreshed >= (10 if app or media else 30)):
+                         (media.label, media.art_url, media.is_video, media.length) if media else None)
+            seek = media and last and last[2] and abs(media.start_timestamp - previous_start) > 2
+            if now >= retry and (last != signature or seek or now - refreshed >= (10 if app or media else 30)):
                 try:
                     if rpc is None:
                         rpc = Presence(CLIENT_ID)
                         rpc.connect()
                     publish(rpc, app, started, media)
+                    previous_start = media.start_timestamp if media else 0
                     last, refreshed = signature, now
                 except Exception as exc:
                     print('Discord IPC:', type(exc).__name__, flush=True)

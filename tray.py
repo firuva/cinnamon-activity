@@ -1,6 +1,7 @@
 """Small GTK status-icon tray and context menu for Cinnamon/X11."""
 
 import threading
+from pathlib import Path
 
 import gi
 
@@ -22,7 +23,7 @@ class TrayController:
         self.thread.start()
 
     def _run(self) -> None:
-        self.icon = Gtk.StatusIcon.new_from_icon_name("discord")
+        self.icon = Gtk.StatusIcon.new_from_file(str(Path(__file__).resolve().parent / "assets" / "app.png"))
         self.icon.set_tooltip_text("Cinnamon Activity")
         self.icon.set_visible(True)
         self.icon.connect("popup-menu", self._popup_menu)
