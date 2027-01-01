@@ -268,6 +268,7 @@ def run() -> None:
                          (media.label, media.art_url, media.is_video, media.length) if media else None, mode, updater.PUBLIC_VERSION)
             seek = media and last and last[2] and abs(media.start_timestamp - previous_start) > 2
             if rpc is not None and rpc.disconnected():
+                cfg.view = None
                 rpc.close()
                 rpc = last = None
                 retry = 0
@@ -290,6 +291,7 @@ def run() -> None:
                         rpc.close()
                     rpc = last = None
                     retry = time.monotonic() + 1.5
+            cfg.view = (rpc.profile, mode, app, media) if rpc is not None else None
             stop.wait(POLL_SECONDS)
     except KeyboardInterrupt:
         pass

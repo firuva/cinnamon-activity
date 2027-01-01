@@ -31,7 +31,10 @@ class Presence(Client):
     async def ready(self):
         await self.create_reader_writer(str(self.path))
         self.send_data(0, {'v': 1, 'client_id': self.client_id})
-        if (await self.frame()).get('evt') != 'READY':
+        packet = await self.frame()
+        user = (packet.get('data') or {}).get('user') or {}
+        self.profile = {k:user.get(k) for k in ('username','global_name','id','avatar','discriminator')}
+        if packet.get('evt') != 'READY':
             raise ConnectionError('No READY')
 
     async def frame(self):

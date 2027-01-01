@@ -29,6 +29,7 @@ class Settings:
         self.tick = self.saved = time.monotonic()
         self.current = ''
         self.private = False
+        self.view = None
 
     def set(self, key, val):
         if key == 'stats' and not val:

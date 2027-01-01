@@ -61,4 +61,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" --target "$GITHUB_SHA" --title "Cinnamon Activity · Linux x86_64" --notes "Cinnamon/X11. Автоматическое восстановление статуса при перезапуске или зависании Discord. Запуск: chmod +x Cinnamon-Activity-x86_64.AppImage && ./Cinnamon-Activity-x86_64.AppImage. Для медиа нужны busctl." Cinnamon*.AppImage
+          gh release create "v1.0.${{ github.run_number }}" --target "$GITHUB_SHA" --title "Cinnamon Activity · Linux x86_64" --notes "Cinnamon/X11. Карточка Discord с аватаром, именем, подключением и текущей активностью. Запуск: chmod +x Cinnamon-Activity-x86_64.AppImage && ./Cinnamon-Activity-x86_64.AppImage. Для медиа нужны busctl." Cinnamon*.AppImage

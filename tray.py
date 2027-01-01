@@ -24,7 +24,7 @@ class TrayController:
         Gtk.Settings.get_default().set_property('gtk-application-prefer-dark-theme', True)
         w = self.window = Gtk.Window(title='Cinnamon Activity')
         w.set_icon_from_file(self.asset)
-        w.set_default_size(460, 490)
+        w.set_default_size(490, 640)
         w.connect('delete-event', lambda win,*_: win.hide_on_delete())
         self.icon = Gtk.StatusIcon.new_from_file(self.asset)
         self.icon.set_tooltip_text('Cinnamon Activity')
@@ -45,6 +45,8 @@ class TrayController:
         w.add(box)
         def label(text):
             return Gtk.Label(label=text,xalign=0,wrap=True)
+        from profile_card import build_card
+        box.add(build_card(self))
         title = label('')
         title.set_markup('<b><big>Cinnamon Activity</big></b>   '+updater.VERSION)
         box.add(title)
