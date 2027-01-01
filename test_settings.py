@@ -45,3 +45,11 @@ class SettingsTest(unittest.TestCase):
             presence.run()
         rpc.clear.assert_called_once()
         rpc.update.assert_not_called()
+
+    def test_release_buttons(self):
+        with patch.object(updater,'PUBLIC_VERSION','1.0.12'):
+            first, second = updater.buttons()
+            self.assertEqual(first['url'],updater.REPO)
+            self.assertIn('1.0.12', second['label'])
+            self.assertLessEqual(len(second['label']),32)
+            self.assertTrue(second['url'].endswith('/releases/latest/download/'+updater.NAME))

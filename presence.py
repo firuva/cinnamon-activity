@@ -12,6 +12,7 @@ from pypresence import ActivityType, Presence
 
 from media import MediaInfo, current_media
 from settings import Settings, CONFIG, save
+import updater
 from tray import TrayController
 
 CLIENT_ID = "1587272745903853693"
@@ -166,6 +167,7 @@ def publish(
         details = media.title[:128] if media.is_video else f"♪ {media.title}"[:128]
         state = media.artist[:128] if media.artist else None
         rpc.update(
+            buttons=updater.buttons(),
             activity_type=ActivityType.WATCHING if media.is_video else ActivityType.LISTENING,
             details=details,
             state=state,
@@ -181,6 +183,7 @@ def publish(
 
     if app is None:
         rpc.update(
+            buttons=updater.buttons(),
             activity_type=ActivityType.PLAYING,
             details=uptime,
             state=None,
@@ -194,6 +197,7 @@ def publish(
 
     elapsed = int(time.monotonic() - (app_started or time.monotonic()))
     rpc.update(
+            buttons=updater.buttons(),
         activity_type=ActivityType.PLAYING,
         details=f"{app.name[:100]} · {uptime}",
         state=f"В приложении: {format_duration(elapsed)}",
@@ -258,7 +262,7 @@ def run() -> None:
                     app = started = None
             cfg.count(app,mode)
             signature = (app.app_id if app else None, started,
-                         (media.label, media.art_url, media.is_video, media.length) if media else None, mode)
+                         (media.label, media.art_url, media.is_video, media.length) if media else None, mode, updater.PUBLIC_VERSION)
             seek = media and last and last[2] and abs(media.start_timestamp - previous_start) > 2
             if now >= retry and (last != signature or seek or now - refreshed >= (10 if app or media else 30)):
                 try:
@@ -268,7 +272,7 @@ def run() -> None:
                     if mode == 'hidden':
                         rpc.clear()
                     elif mode == 'afk' and not media:
-                        rpc.update(details='AFK · Отошёл', large_image=ASSETS['large'])
+                        rpc.update(buttons=updater.buttons(), details='AFK · Отошёл', large_image=ASSETS['large'])
                     else:
                         publish(rpc, app, started, media)
                     previous_start = media.start_timestamp if media else 0

@@ -12,12 +12,29 @@ VERSION = os.getenv('CINNAMON_ACTIVITY_BUILD','0.0.0')
 NAME = 'Cinnamon-Activity-x86_64.AppImage'
 
 
+REPO = 'https://github.com/firuva/cinnamon-activity'
+PUBLIC_VERSION = VERSION if VERSION != '0.0.0' else ''
+
+
+def buttons():
+    suffix = ' ' + PUBLIC_VERSION if PUBLIC_VERSION else ''
+    label = 'Скачать Cinnamon Activity' + suffix
+    if len(label) > 32:
+        label = 'Скачать AppImage' + suffix
+    return [
+        {'label': 'Открыть Cinnamon Activity', 'url': REPO},
+        {'label': label[:32], 'url': REPO + '/releases/latest/download/' + NAME},
+    ]
+
+
 def latest():
+    global PUBLIC_VERSION
     with urllib.request.urlopen(API, timeout=10) as r:
         release = json.load(r)
     tag = release['tag_name']
     if not re.fullmatch(r'v\d+\.\d+\.\d+', tag):
         raise ValueError('Версия неизвестна')
+    PUBLIC_VERSION = tag[1:]
     if tuple(map(int,tag[1:].split('.'))) <= tuple(map(int,VERSION.split('.'))):
         return None
     asset = next(a for a in release['assets'] if a['name']==NAME)
