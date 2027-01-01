@@ -9,7 +9,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
-from pypresence import ActivityType, Presence
+from pypresence import ActivityType
+from discord_link import Presence
 
 from media import MediaInfo, current_media
 from settings import Settings, CONFIG, save
@@ -266,7 +267,11 @@ def run() -> None:
             signature = (app.app_id if app else None, started,
                          (media.label, media.art_url, media.is_video, media.length) if media else None, mode, updater.PUBLIC_VERSION)
             seek = media and last and last[2] and abs(media.start_timestamp - previous_start) > 2
-            if now >= retry and (last != signature or seek or now - refreshed >= (10 if app or media else 30)):
+            if rpc is not None and rpc.disconnected():
+                rpc.close()
+                rpc = last = None
+                retry = 0
+            if now >= retry and (last != signature or seek or now - refreshed >= 10):
                 try:
                     if rpc is None:
                         rpc = Presence(CLIENT_ID)
@@ -282,9 +287,9 @@ def run() -> None:
                 except Exception as exc:
                     print('Discord IPC:', type(exc).__name__, flush=True)
                     if rpc is not None:
-                        close_rpc(rpc)
+                        rpc.close()
                     rpc = last = None
-                    retry = time.monotonic() + 5
+                    retry = time.monotonic() + 1.5
             stop.wait(POLL_SECONDS)
     except KeyboardInterrupt:
         pass
