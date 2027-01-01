@@ -1,4 +1,5 @@
 import io
+from modes import lines
 import re
 import threading
 import urllib.request
@@ -23,7 +24,7 @@ def identity(user):
 def activity(view):
     if not view:
         return 'Ожидание Discord…', None
-    _, mode, app, media = view
+    _, mode, app, media = view[:4]
     if mode == 'hidden':
         return 'Активность скрыта', None
     if media:
@@ -32,6 +33,20 @@ def activity(view):
     if mode == 'afk':
         return 'AFK · Отошёл', None
     return ('В приложении  ·  '+app.name if app else 'Рабочий стол'), None
+
+
+def avatar_pixels(url):
+    req = urllib.request.Request(url,headers={'User-Agent':'CinnamonActivity/1.0 (https://github.com/firuva/cinnamon-activity)'})
+    with urllib.request.urlopen(req,timeout=6) as res:
+        data = res.read(1024*1024)
+    with Image.open(io.BytesIO(data)) as src:
+        if max(src.size)>1024:
+            raise ValueError('Image too large')
+        icon = ImageOps.fit(src.convert('RGBA'),(64,64),method=Image.Resampling.LANCZOS)
+        mask = Image.new('L',(256,256))
+        ImageDraw.Draw(mask).ellipse((0,0,255,255),fill=255)
+        icon.putalpha(mask.resize((64,64),Image.Resampling.LANCZOS))
+        return icon.tobytes()
 
 
 def build_card(tray):
@@ -44,6 +59,10 @@ def build_card(tray):
     #profileCard #displayName {font-size:18px;font-weight:bold;}
     #profileCard #handle {color:#d2c6e8;font-size:12px;}
     #profileCard #status {color:#a9efce;font-size:12px;}
+    #profileCard #game {background-color:rgba(12,14,28,0.38);border-radius:12px;padding:9px;}
+    #profileCard #kind {font-size:11px;color:#b9c5ff;font-weight:bold;}
+    #profileCard #gameName {font-weight:bold;font-size:14px;}
+    #profileCard #activity {font-size:12px;color:#e1e3f4;}
     #profileCard progress {background:#c0a1ff;}
     """)
     Gtk.StyleContext.add_provider_for_screen(Gdk.Screen.get_default(),css,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
@@ -65,31 +84,43 @@ def build_card(tray):
     name = label(col,'displayName')
     handle = label(col,'handle')
     status = label(col,'status')
-    detail = label(card,'activity')
+    game = Gtk.Box(spacing=10)
+    game.set_name('game')
+    card.add(game)
+    logo = Gtk.Image.new_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(tray.asset,46,46,True))
+    game.add(logo)
+    info = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=2)
+    game.pack_start(info,True,True,0)
+    kind = label(info,'kind')
+    game_name = label(info,'gameName')
+    detail = label(info,'activity')
     bar = Gtk.ProgressBar()
     bar.set_no_show_all(True)
     card.add(bar)
     current = [False]
+    cache = {}
+
+    def retry(url):
+        if current[0] == url and url not in cache:
+            threading.Thread(target=fetch,args=(url,),daemon=True).start()
+        return False
 
     def apply(url, pixels):
         if current[0] == url:
+            cache.clear()
+            cache[url] = pixels
             avatar.set_from_pixbuf(GdkPixbuf.Pixbuf.new_from_bytes(GLib.Bytes.new(pixels),
                 GdkPixbuf.Colorspace.RGB, True, 8, 64, 64, 256))
 
     def fetch(url):
-        try:
-            with urllib.request.urlopen(url,timeout=6) as res:
-                data = res.read(1024*1024)
-            with Image.open(io.BytesIO(data)) as src:
-                if max(src.size)>1024:
-                    return
-                icon = ImageOps.fit(src.convert('RGBA'),(64,64),method=Image.Resampling.LANCZOS)
-                mask = Image.new('L',(256,256))
-                ImageDraw.Draw(mask).ellipse((0,0,255,255),fill=255)
-                icon.putalpha(mask.resize((64,64),Image.Resampling.LANCZOS))
-                GLib.idle_add(apply,url,icon.tobytes())
-        except (OSError,ValueError):
-            pass
+        for host in ('cdn.discordapp.com','media.discordapp.net'):
+            try:
+                pixels = avatar_pixels(url.replace('cdn.discordapp.com',host))
+                GLib.idle_add(apply,url,pixels)
+                return
+            except (OSError,ValueError):
+                continue
+        GLib.timeout_add_seconds(30,retry,url)
 
     def refresh():
         view = tray.cfg.view
@@ -99,12 +130,27 @@ def build_card(tray):
         status.set_text('●  Discord подключён' if view else '○  Нет соединения')
         if current[0] != url:
             current[0] = url
-            avatar.set_from_pixbuf(GdkPixbuf.Pixbuf.new_from_file_at_scale(tray.asset,64,64,True))
-            if url:
+            avatar.set_from_icon_name('avatar-default',Gtk.IconSize.DIALOG)
+            if url in cache:
+                apply(url,cache[url])
+            elif url:
                 threading.Thread(target=fetch,args=(url,),daemon=True).start()
         text, ratio = activity(view)
-        detail.set_text(text)
-        detail.set_tooltip_text(text)
+        heading, title, subtitle = '', text, ''
+        if view and view[1] != 'hidden':
+            _, mode, app, media, started, uptime, duration = view
+            if media:
+                heading = 'Смотрит' if media.is_video else 'Слушает'
+                title, subtitle = media.title, media.artist or ''
+            elif app and mode != 'afk':
+                heading = 'Играет в  ·  Cinnamon Linux'
+                title, subtitle = lines(tray.cfg.data['layout'],app.name,uptime,duration)
+        kind.set_text(heading)
+        kind.set_visible(bool(heading))
+        game_name.set_text(title)
+        game_name.set_tooltip_text(title)
+        detail.set_text(subtitle or '')
+        detail.set_visible(bool(subtitle))
         bar.set_visible(ratio is not None)
         if ratio is not None:
             bar.set_fraction(max(0.,min(1.,ratio)))

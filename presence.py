@@ -295,7 +295,7 @@ def run() -> None:
                         rpc.close()
                     rpc = last = None
                     retry = time.monotonic() + 1.5
-            cfg.view = (rpc.profile, mode, app, media) if rpc is not None else None
+            cfg.view = (rpc.profile, mode, app, media, started, uptime_label(), format_duration(int(time.monotonic()-(started or time.monotonic())))) if rpc is not None else None
             stop.wait(POLL_SECONDS)
     except KeyboardInterrupt:
         pass
