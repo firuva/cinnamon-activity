@@ -1,6 +1,7 @@
 """Read currently playing media metadata, progress and cover art from MPRIS players."""
 
 import re
+from urllib.parse import parse_qs, urlsplit
 import subprocess
 import time
 from dataclasses import dataclass
@@ -26,22 +27,32 @@ class MediaInfo:
         return f"♪ {self.title}" + (f" — {self.artist}" if self.artist else "")
 
     @property
-    def progress(self) -> str | None:
-        if not self.length or self.length <= 0:
-            return None
-        return f"{format_clock(self.position)} / {format_clock(self.length)}"
-
-    @property
     def start_timestamp(self) -> int:
         """Unix time when the current track/video started, for Discord's live timer."""
         return int(time.time() - self.position // 1_000_000)
 
 
-def format_clock(microseconds: int) -> str:
-    seconds = max(0, microseconds // 1_000_000)
-    hours, remainder = divmod(seconds, 3600)
-    minutes, seconds = divmod(remainder, 60)
-    return f"{hours}:{minutes:02}:{seconds:02}" if hours else f"{minutes}:{seconds:02}"
+def youtube_cover(url, art):
+    for raw in (url, art):
+        try:
+            u = urlsplit(raw or '')
+            host = u.hostname or ''
+            parts = u.path.strip('/').split('/')
+            vid = ''
+            if host == 'youtu.be':
+                vid = parts[0]
+            elif host == 'youtube.com' or host.endswith(('.youtube.com', '.youtube-nocookie.com')):
+                if parts[0] == 'watch':
+                    vid = parse_qs(u.query).get('v', [''])[0]
+                elif len(parts) > 1 and parts[0] in ('live', 'embed', 'shorts', 'v'):
+                    vid = parts[1]
+            elif host.endswith('.ytimg.com') and len(parts) > 1 and parts[0] in ('vi','vi_webp'):
+                vid = parts[1]
+            if re.fullmatch(r'[a-zA-Z0-9_-]{11}', vid):
+                return f'https://i.ytimg.com/vi/{vid}/hqdefault.jpg'
+        except ValueError:
+            continue
+    return None
 
 
 def _decode_bus_string(value: str) -> str:
@@ -121,7 +132,8 @@ def current_media() -> MediaInfo | None:
         length = _bus_int(metadata, "mpris:length")
         url = _bus_string(metadata, "xesam:url")
         art = _bus_string(metadata, "mpris:artUrl")
-        is_video = any(host in (url or "") or host in (art or "") for host in VIDEO_HOSTS)
+        cover = youtube_cover(url, art)
+        is_video = bool(cover) or any(host in (url or "") or host in (art or "") for host in VIDEO_HOSTS)
 
         key = (player, title, length)
         now_mono = time.monotonic()
@@ -140,12 +152,14 @@ def current_media() -> MediaInfo | None:
         if length and length > 0:
             position = min(length, position)
         art_url = art if art and art.startswith("https://") else None
+        if not is_video:
+            title = re.sub(r"(?i)\.(mp3|flac|m4a|wav|ogg|opus|aac|wma|aiff)$", "", title.strip()).strip() or title
         return MediaInfo(
             title=title[:128],
             artist=artist[:128] if artist else None,
             position=position,
             length=length,
-            art_url=art_url,
+            art_url=cover or art_url,
             is_video=is_video,
         )
     _TRACK_START.clear()

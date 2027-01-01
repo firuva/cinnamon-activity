@@ -153,7 +153,7 @@ def publish(
     large_text = OS_LABEL
     small_image = None
     small_text = None
-    if app is not None and not (media and media.is_video):
+    if app is not None and media is None:
         small_image = (
             os.getenv(f"DISCORD_ASSET_{app.app_id.upper()}")
             or ASSETS["small"].get(app.app_id)
@@ -164,9 +164,7 @@ def publish(
     if media is not None:
         # Music: title + progress bar; video: title + author. Both get a live timer.
         details = media.title[:128] if media.is_video else f"♪ {media.title}"[:128]
-        state = (
-            media.artist[:128] if media.artist else media.progress
-        ) if media.is_video else (media.artist or media.progress)
+        state = media.artist[:128] if media.artist else None
         rpc.update(
             activity_type=ActivityType.WATCHING if media.is_video else ActivityType.LISTENING,
             details=details,
