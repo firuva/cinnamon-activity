@@ -21,7 +21,7 @@ def save(path, data):
 
 class Settings:
     def __init__(self):
-        self.data = dict(layout='classic', mini_icon=True, hidden='', afk=True, stats=False, media=True, updates=True, usage={})
+        self.data = dict(layout='classic', mini_icon=True, hidden='', afk=True, stats=False, media=True, updates=True, popup_updates=False, usage={})
         try:
             self.data.update(json.loads(CONFIG.read_text()))
         except (ValueError, OSError, TypeError):

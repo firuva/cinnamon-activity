@@ -61,4 +61,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" --target "$GITHUB_SHA" --title "Cinnamon Activity · Linux x86_64" --notes "Cinnamon/X11. В трее: аватар Discord и индикатор подключения. Окна Cinnamon Activity не заменяют последнее приложение в статусе. У полосы прогресса показано прошедшее и оставшееся время. Запуск: chmod +x Cinnamon-Activity-x86_64.AppImage && ./Cinnamon-Activity-x86_64.AppImage. Для медиа нужны busctl." Cinnamon*.AppImage
+          gh release create "v1.0.${{ github.run_number }}" --target "$GITHUB_SHA" --title "Cinnamon Activity · Linux x86_64" --notes "Cinnamon/X11. Версия в заголовке окна. Система: всплывающее предложение обновиться с проверкой каждые 30 секунд. В трее: аватар Discord и индикатор подключения. Окна Cinnamon Activity не заменяют последнее приложение в статусе. У полосы прогресса показано прошедшее и оставшееся время. Запуск: chmod +x Cinnamon-Activity-x86_64.AppImage && ./Cinnamon-Activity-x86_64.AppImage. Для медиа нужны busctl." Cinnamon*.AppImage

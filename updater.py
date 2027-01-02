@@ -88,3 +88,27 @@ def install(asset):
     finally:
         if tmp:
             tmp.unlink(missing_ok=True)
+
+
+def poll(known):
+    """Check the public redirect; only fetch API metadata for a new tag."""
+    class StopRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args):
+            return None
+    request = urllib.request.Request(REPO+'/releases/latest',method='HEAD')
+    try:
+        with urllib.request.build_opener(StopRedirect).open(request,timeout=10) as response:
+            location = response.headers.get('Location','')
+    except urllib.error.HTTPError as error:
+        with error:
+            if error.code not in (301,302,303,307,308):
+                raise
+            location = error.headers.get('Location','')
+    tag = location.rstrip('/').rsplit('/',1)[-1]
+    if not re.fullmatch(r'v\d+\.\d+\.\d+',tag):
+        raise ValueError('GitHub не вернул версию')
+    if known and known[0] == tag:
+        return known
+    if tuple(map(int,tag[1:].split('.'))) <= tuple(map(int,VERSION.split('.'))):
+        return None
+    return latest()

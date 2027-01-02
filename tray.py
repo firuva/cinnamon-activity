@@ -16,6 +16,7 @@ class TrayController:
         self.restart_requested = False
         self.busy = False
         self.release = None
+        self.prompted = None
 
     def start(self):
         self.thread = threading.Thread(target=self.run, daemon=True)
@@ -23,7 +24,7 @@ class TrayController:
 
     def run(self):
         Gtk.Settings.get_default().set_property('gtk-application-prefer-dark-theme', True)
-        w = self.window = Gtk.Window(title='Cinnamon Activity')
+        w = self.window = Gtk.Window(title=f'Cinnamon Activity v{updater.VERSION}')
         w.set_icon_from_file(self.asset)
         w.set_default_size(490, 640)
         w.connect('delete-event', lambda win,*_: win.hide_on_delete())
@@ -99,6 +100,14 @@ class TrayController:
         GLib.timeout_add_seconds(2,refresh)
         service = page('Система')
         setting(service,'updates','Проверять GitHub при запуске и каждые 6 ч')
+        def popup(on):
+            self.cfg.set('popup_updates',on)
+            if on:
+                self.prompted = None
+                self.check(True)
+        toggle(service,'Показывать уведомления об обновлениях вне программы',
+               self.cfg.data['popup_updates'],popup)
+        service.add(label('Проверка каждые 30 секунд. Установка по подтверждению.'))
         self.note = label('')
         def boot(on):
             try:
@@ -145,24 +154,28 @@ class TrayController:
         if '--tray' not in sys.argv:
             w.show()
         def auto():
-            if self.cfg.data['updates'] and not self.release:
+            if self.cfg.data['updates'] and not self.cfg.data['popup_updates']:
                 self.check(True)
             return True
         GLib.timeout_add_seconds(21600,auto)
+        def fast():
+            if self.cfg.data['popup_updates']:
+                self.check(True)
+            return True
+        GLib.timeout_add_seconds(30,fast)
         auto()
+        fast()
         Gtk.main()
 
     def check(self, automatic=False, install=False):
         if not automatic:
             self.window.present()
             self.tabs.set_current_page(2)
-        if self.busy:
+        if self.busy or (self.release and not install and not automatic):
             return
         self.busy = True
         self.button.set_sensitive(False)
-        if self.release and not install:
-            return
-        target = self.release
+        target = self.release if install else None
         self.note.set_text('Установка…' if target else 'Проверка GitHub…')
         def finish(result,error):
             self.busy = False
@@ -180,21 +193,32 @@ class TrayController:
                 self.button.set_label('Установить '+result[0])
                 self.note.set_text('Доступна новая версия')
                 self.icon.set_tooltip_text('Cinnamon Activity: доступна '+result[0])
-                dialog = Gtk.MessageDialog(transient_for=self.window, modal=True,
+                if automatic and not self.cfg.data['popup_updates']:
+                    return
+                if self.prompted == result[0]:
+                    return
+                self.prompted = result[0]
+                dialog = Gtk.MessageDialog(transient_for=self.window if self.window.get_visible() else None, modal=True,
                     message_type=Gtk.MessageType.INFO, buttons=Gtk.ButtonsType.NONE,
                     text='Доступна Cinnamon Activity '+result[0])
                 dialog.format_secondary_text('Скачать обновление и перезапустить программу?')
                 dialog.add_button('Позже',Gtk.ResponseType.CANCEL)
                 dialog.add_button('Обновить',Gtk.ResponseType.OK)
+                dialog.set_keep_above(True)
+                dialog.present()
                 answer = dialog.run()
                 dialog.destroy()
                 if answer == Gtk.ResponseType.OK:
                     self.check(install=True)
             else:
+                self.release = None
+                self.button.set_label('Проверить обновления')
                 self.note.set_text('Установлена последняя версия')
         def work():
             try:
-                result = updater.install(target[1]) if target else updater.latest()
+                result = updater.install(target[1]) if target else (
+                    updater.poll(self.release) if automatic and self.cfg.data['popup_updates']
+                    else updater.latest())
                 GLib.idle_add(finish,result,None)
             except Exception as exc:
                 GLib.idle_add(finish,None,str(exc)[:120] or type(exc).__name__)
