@@ -80,6 +80,18 @@ def cover_pixels(url):
         return ImageOps.fit(src.convert('RGBA'),(46,46),method=Image.Resampling.LANCZOS).tobytes()
 
 
+def tray_pixels(base, color, pixels=None):
+    tile = base.copy()
+    draw = ImageDraw.Draw(tile)
+    if pixels:
+        draw.ellipse((31,31,63,63),fill='#191b28')
+        badge = Image.frombytes('RGBA',(64,64),pixels).resize((29,29),Image.Resampling.LANCZOS)
+        tile.alpha_composite(badge,(33,33))
+    draw.ellipse((0,41,22,63),fill='#191b28')
+    draw.ellipse((2,43,20,61),fill=color)
+    return tile.tobytes()
+
+
 def build_card(tray):
     from gi.repository import Gtk, Gdk, GdkPixbuf, GLib, Pango
     css = Gtk.CssProvider()
@@ -167,6 +179,11 @@ def build_card(tray):
     card.add(timeline)
     current = [False]
     cache = {}
+    import time
+    with Image.open(tray.asset) as source:
+        base = source.convert('RGBA').resize((64,64),Image.Resampling.LANCZOS)
+    offline_since = time.monotonic()
+    last_icon = None
 
     def retry(url):
         if current[0] == url and url not in cache:
@@ -191,6 +208,7 @@ def build_card(tray):
         GLib.timeout_add_seconds(30,retry,url)
 
     def refresh():
+        nonlocal offline_since, last_icon
         view = tray.cfg.view
         display, tag, url = identity(view[0] if view else {})
         name.set_text(display)
@@ -203,6 +221,20 @@ def build_card(tray):
                 apply(url,cache[url])
             elif url:
                 threading.Thread(target=fetch,args=(url,),daemon=True).start()
+        if view:
+            offline_since = None
+            color = '#36dc83'
+        else:
+            if offline_since is None:
+                offline_since = time.monotonic()
+            color = '#ffc338' if time.monotonic()-offline_since < 15 else '#f74754'
+        pixels = cache.get(url) if view else None
+        icon_key = (color, url, pixels is not None)
+        if icon_key != last_icon:
+            data = tray_pixels(base, color, pixels)
+            tray.icon.set_from_pixbuf(GdkPixbuf.Pixbuf.new_from_bytes(
+                GLib.Bytes.new(data), GdkPixbuf.Colorspace.RGB, True, 8, 64, 64, 256))
+            last_icon = icon_key
         update_cover(view[3].art_url if view and view[1] != 'hidden' and view[3] else None)
         text, ratio = activity(view)
         heading, title, subtitle = '', text, ''

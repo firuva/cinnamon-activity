@@ -29,3 +29,13 @@ class ProfileTest(unittest.TestCase):
                 self.assertIs(presence.active_app(), presence.SELF_WINDOW)
         with patch.object(presence.subprocess,'check_output',side_effect=['42','0x2a 0 0 firefox.Firefox host Cinnamon Activity']):
             self.assertEqual(presence.active_app().app_id,'firefox')
+
+    def test_tray_disconnect(self):
+        from PIL import Image
+        from profile_card import tray_pixels
+        base = Image.new('RGBA',(64,64),'black')
+        avatar = Image.new('RGBA',(64,64),'white').tobytes()
+        for color, pixels, expected in [('green',avatar,255),('yellow',None,0),('red',None,0)]:
+            icon = Image.frombytes('RGBA',(64,64),tray_pixels(base,color,pixels))
+            self.assertEqual(icon.getpixel((47,47))[0],expected)
+            self.assertEqual(icon.getpixel((11,52)),Image.new('RGBA',(1,1),color).getpixel((0,0)))
