@@ -15,3 +15,17 @@ class ProfileTest(unittest.TestCase):
         self.assertEqual(activity(({},'hidden',None,media)),('Активность скрыта',None))
         self.assertEqual(activity(({},'active',None,media))[1],.5)
         self.assertIn('Firefox',activity(({},'active',SimpleNamespace(name='Firefox'),None))[0])
+
+    def test_clock_labels(self):
+        from profile_card import clock_labels
+        self.assertEqual(clock_labels(65000000, 3725000000), ('01:05','−1:01:00'))
+        self.assertEqual(clock_labels(8000000, 5000000), ('00:05','−00:00'))
+
+    def test_self_window(self):
+        import presence, os
+        from unittest.mock import patch
+        for pid, klass in [(os.getpid(),'python.Python'),(0,'app.CinnamonActivity')]:
+            with patch.object(presence.subprocess,'check_output',side_effect=['42',f'0x2a 0 {pid} {klass} host Settings']):
+                self.assertIs(presence.active_app(), presence.SELF_WINDOW)
+        with patch.object(presence.subprocess,'check_output',side_effect=['42','0x2a 0 0 firefox.Firefox host Cinnamon Activity']):
+            self.assertEqual(presence.active_app().app_id,'firefox')

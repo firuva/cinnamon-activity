@@ -21,6 +21,15 @@ def identity(user):
     return name, '@'+username if username else '', url
 
 
+def clock_labels(position, length):
+    def stamp(seconds):
+        minutes, seconds = divmod(seconds, 60)
+        hours, minutes = divmod(minutes, 60)
+        return (f"{hours}:" if hours else "") + f"{minutes:02}:{seconds:02}"
+    elapsed = max(0, min(position, length)) // 1000000
+    return stamp(elapsed), "−" + stamp(length // 1000000 - elapsed)
+
+
 def activity(view):
     if not view:
         return 'Ожидание Discord…', None
@@ -148,8 +157,14 @@ def build_card(tray):
     game_name = label(info,'gameName')
     detail = label(info,'activity')
     bar = Gtk.ProgressBar()
-    bar.set_no_show_all(True)
-    card.add(bar)
+    timeline = Gtk.Box(spacing=8)
+    left, right = Gtk.Label(), Gtk.Label()
+    timeline.pack_start(left, False, False, 0)
+    timeline.pack_start(bar, True, True, 0)
+    timeline.pack_start(right, False, False, 0)
+    timeline.show_all()
+    timeline.set_no_show_all(True)
+    card.add(timeline)
     current = [False]
     cache = {}
 
@@ -205,8 +220,11 @@ def build_card(tray):
         game_name.set_tooltip_text(title)
         detail.set_text(subtitle or '')
         detail.set_visible(bool(subtitle))
-        bar.set_visible(ratio is not None)
+        timeline.set_visible(ratio is not None)
         if ratio is not None:
+            elapsed, remaining = clock_labels(media.position, media.length)
+            left.set_text(elapsed)
+            right.set_text(remaining)
             bar.set_fraction(max(0.,min(1.,ratio)))
         return True
     refresh()

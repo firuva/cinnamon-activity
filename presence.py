@@ -97,6 +97,9 @@ def format_duration(seconds: int) -> str:
     return f"{days} д {clock}" if days else clock
 
 
+SELF_WINDOW = ActiveApp("Cinnamon Activity", "cinnamon-activity")
+
+
 def active_app() -> ActiveApp | None:
     """Return the active X11 application using its stable WM_CLASS."""
     try:
@@ -104,7 +107,7 @@ def active_app() -> ActiveApp | None:
             ["xdotool", "getactivewindow"], text=True, stderr=subprocess.DEVNULL, timeout=0.6, errors="replace"
         ).strip()
         windows = subprocess.check_output(
-            ["wmctrl", "-lx"], text=True, stderr=subprocess.DEVNULL, timeout=0.6, errors="replace"
+            ["wmctrl", "-lxp"], text=True, stderr=subprocess.DEVNULL, timeout=0.6, errors="replace"
         ).splitlines()
     except (OSError, subprocess.SubprocessError):
         return None
@@ -115,7 +118,7 @@ def active_app() -> ActiveApp | None:
         return None
 
     for line in windows:
-        parts = line.split(None, 4)
+        parts = line.split(None, 5)
         if len(parts) < 5:
             continue
         try:
@@ -123,8 +126,14 @@ def active_app() -> ActiveApp | None:
                 continue
         except ValueError:
             continue
-        app_id = parts[2].split(".")[-1].lower()
-        if "nemo-desktop" in parts[2].lower() or not app_id:
+        wm_class = parts[3].lower()
+        if parts[2] == str(os.getpid()) or any(
+            part.replace("-", "").replace("_", "") == "cinnamonactivity"
+            for part in wm_class.split(".")
+        ):
+            return SELF_WINDOW
+        app_id = parts[3].split(".")[-1].lower()
+        if "nemo-desktop" in wm_class or not app_id:
             return None
         app_name = {
             "firefox": "Firefox",
@@ -255,6 +264,9 @@ def run() -> None:
         while not stop.is_set():
             now = time.monotonic()
             raw = active_app()
+            own = raw is SELF_WINDOW
+            if own:
+                raw = focus.app
             mode = cfg.observe(raw)
             data = snapshot
             media = data[1] if cfg.data['media'] and data and now-data[0]<7 else None
@@ -267,7 +279,7 @@ def run() -> None:
                 app, started = focus.sample(raw, time.monotonic())
                 if mode == 'afk' and not media:
                     app = started = None
-            cfg.count(app,mode)
+            cfg.count(None if own else app,mode)
             layout, mini = cfg.data["layout"], cfg.data["mini_icon"]
             signature = (app.app_id if app else None, started,
                          (media.label, media.art_url, media.is_video, media.length) if media else None, mode, updater.PUBLIC_VERSION, layout, mini)
