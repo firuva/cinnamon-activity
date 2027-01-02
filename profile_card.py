@@ -256,6 +256,9 @@ def build_card(tray):
         if ratio is not None:
             elapsed, remaining = clock_labels(media.position, media.length)
             left.set_text(elapsed)
+            if media.is_video:
+                total, _ = clock_labels(media.length, media.length)
+                remaining += ' / ' + total
             right.set_text(remaining)
             bar.set_fraction(max(0.,min(1.,ratio)))
         return True

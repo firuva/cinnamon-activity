@@ -1,4 +1,5 @@
 import sys
+import time
 import threading
 from pathlib import Path
 import gi
@@ -54,8 +55,26 @@ class TrayController:
         box.add(build_card(self))
         title = label('')
         title.set_markup('<b><big>Cinnamon Activity</big></b>   '+updater.VERSION)
+        title.set_name('caTitle')
         box.add(title)
+        w.set_name('caWindow')
+        css = Gtk.CssProvider()
+        css.load_from_data(b"""
+        #caWindow {background-color:#141623;}
+        #caTitle {color:#d6c6ff; padding:0 4px;}
+        #caTabs {background-color:#202335; color:#eef0ff; border:1px solid #383c55; border-radius:14px;}
+        #caTabs header {background:#1b1e2e; border-radius:14px 14px 0 0;}
+        #caTabs tab {padding:9px 7px; color:#bbc2dc;}
+        #caTabs tab:checked {color:#e6d9ff; box-shadow:inset 0 -3px #bd9aff;}
+        #caTabs button, #caDone {background:#343953; color:#f2f1ff; border:0; border-radius:9px; padding:7px; text-shadow:none;}
+        #caTabs button:hover, #caDone:hover {background:#484e70;}
+        #caTabs check:checked {background:#8865ca;}
+        #caTabs progressbar trough, #caTabs progressbar progress {min-height:7px; border-radius:5px;}
+        #caTabs progressbar progress {background:#78dcc6;}
+        """)
+        Gtk.StyleContext.add_provider_for_screen(w.get_screen(),css,Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION)
         tabs = Gtk.Notebook()
+        tabs.set_name("caTabs")
         box.pack_start(tabs,True,True,0)
         def page(text):
             pane = Gtk.Box(orientation=Gtk.Orientation.VERTICAL,spacing=9,margin=14)
@@ -120,6 +139,9 @@ class TrayController:
         self.button = Gtk.Button(label='Проверить обновления')
         self.button.connect('clicked',lambda *_:self.check(install=True))
         service.add(self.button)
+        self.progress = Gtk.ProgressBar()
+        self.progress.set_no_show_all(True)
+        service.add(self.progress)
         service.add(self.note)
         modes = page('Режимы')
         modes.add(label('Как показывать приложение в Discord'))
@@ -148,6 +170,7 @@ class TrayController:
         modes.add(label('Во время музыки и видео мини-иконка всегда скрыта.'))
         self.tabs = tabs
         done = Gtk.Button(label='Свернуть в трей')
+        done.set_name("caDone")
         done.connect('clicked',lambda *_:w.hide())
         box.add(done)
         box.show_all()
@@ -177,7 +200,30 @@ class TrayController:
         self.button.set_sensitive(False)
         target = self.release if install else None
         self.note.set_text('Установка…' if target else 'Проверка GitHub…')
+        tick = None
+        if target:
+            total = max(1, target[1]['size'])
+            state = ('download', 0)
+            last, stamp = 0, time.monotonic()
+            def report(stage, count):
+                nonlocal state
+                state = stage, count
+            def redraw():
+                nonlocal last, stamp
+                stage, count = state
+                now = time.monotonic()
+                speed = (count-last)/max(.001,now-stamp)
+                last, stamp = count, now
+                self.progress.set_fraction(min(1.,count/total))
+                self.note.set_text(updater.download_text(count,total,speed) if stage=='download' else stage)
+                return True
+            self.progress.show()
+            redraw()
+            tick = GLib.timeout_add(1000,redraw)
         def finish(result,error):
+            if tick is not None:
+                GLib.source_remove(tick)
+                self.progress.hide()
             self.busy = False
             self.button.set_sensitive(True)
             if error:
@@ -216,7 +262,7 @@ class TrayController:
                 self.note.set_text('Установлена последняя версия')
         def work():
             try:
-                result = updater.install(target[1]) if target else (
+                result = updater.install(target[1], report) if target else (
                     updater.poll(self.release) if automatic and self.cfg.data['popup_updates']
                     else updater.latest())
                 GLib.idle_add(finish,result,None)

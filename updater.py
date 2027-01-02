@@ -65,7 +65,12 @@ def restart(private):
     os.execve(IMAGE, args, clean_env())
 
 
-def install(asset):
+def download_text(done, total, speed):
+    rate = f'{speed/1048576:.1f} МиБ/с' if speed >= 1048576 else f'{speed/1024:.1f} КиБ/с'
+    return f'{done*100//total}%   ·   {done/1048576:.2f} из {total/1048576:.2f} МиБ   ·   {rate}'
+
+
+def install(asset, report=lambda stage, count: None):
     path = Path(IMAGE)
     if not IMAGE or not path.is_file() or path.is_symlink():
         raise ValueError('Запустите AppImage')
@@ -75,15 +80,19 @@ def install(asset):
             tmp = Path(out.name)
             digest = hashlib.sha256()
             with urllib.request.urlopen(asset['browser_download_url'], timeout=25) as r:
-                while chunk := r.read(262144):
+                while chunk := r.read1(65536):
                     out.write(chunk)
                     digest.update(chunk)
                     if out.tell() > asset['size']:
                         raise ValueError('Размер')
+                    report('download', out.tell())
+        report('Проверка контрольной суммы…', tmp.stat().st_size)
         if tmp.stat().st_size != asset['size'] or 'sha256:'+digest.hexdigest()!=asset.get('digest'):
             raise ValueError('Контрольная сумма')
         tmp.chmod(0o755)
+        report('Проверка запуска новой версии…', asset['size'])
         probe(tmp)
+        report('Замена AppImage и перезапуск…', asset['size'])
         tmp.replace(path)
     finally:
         if tmp:
