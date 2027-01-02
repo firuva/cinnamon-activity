@@ -39,3 +39,13 @@ class ProfileTest(unittest.TestCase):
             icon = Image.frombytes('RGBA',(64,64),tray_pixels(base,color,pixels))
             self.assertEqual(icon.getpixel((47,47))[0],expected)
             self.assertEqual(icon.getpixel((11,52)),Image.new('RGBA',(1,1),color).getpixel((0,0)))
+
+    def test_tray_no_indicator(self):
+        from PIL import Image
+        from profile_card import tray_pixels
+        base = Image.new('RGBA',(64,64),'black')
+        self.assertEqual(tray_pixels(base,None),base.tobytes())
+        avatar = Image.new('RGBA',(64,64),'white').tobytes()
+        icon = Image.frombytes('RGBA',(64,64),tray_pixels(base,None,avatar))
+        self.assertEqual(icon.getpixel((11,52)),base.getpixel((11,52)))
+        self.assertEqual(icon.getpixel((47,47))[0],255)

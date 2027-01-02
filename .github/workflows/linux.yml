@@ -61,4 +61,4 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v1.0.${{ github.run_number }}" --target "$GITHUB_SHA" --title "Cinnamon Activity · Linux x86_64" --notes "Cinnamon/X11. Новая вкладка FAQ с описанием режимов и настроек. Прогресс загрузки со скоростью и объёмом, этапы проверки AppImage, обновлённое оформление настроек и полная длительность видео. Запуск: chmod +x Cinnamon-Activity-x86_64.AppImage && ./Cinnamon-Activity-x86_64.AppImage. Для медиа нужны busctl." Cinnamon*.AppImage
+          gh release create "v1.0.${{ github.run_number }}" --target "$GITHUB_SHA" --title "Cinnamon Activity · Linux x86_64" --notes "Cinnamon/X11. Раздельные настройки аватара и индикатора в трее. Новая вкладка FAQ с описанием режимов и настроек. Прогресс загрузки со скоростью и объёмом, этапы проверки AppImage, обновлённое оформление настроек и полная длительность видео. Запуск: chmod +x Cinnamon-Activity-x86_64.AppImage && ./Cinnamon-Activity-x86_64.AppImage. Для медиа нужны busctl." Cinnamon*.AppImage

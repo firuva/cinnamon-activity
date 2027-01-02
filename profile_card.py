@@ -87,8 +87,9 @@ def tray_pixels(base, color, pixels=None):
         draw.ellipse((31,31,63,63),fill='#191b28')
         badge = Image.frombytes('RGBA',(64,64),pixels).resize((29,29),Image.Resampling.LANCZOS)
         tile.alpha_composite(badge,(33,33))
-    draw.ellipse((0,41,22,63),fill='#191b28')
-    draw.ellipse((2,43,20,61),fill=color)
+    if color:
+        draw.ellipse((0,41,22,63),fill='#191b28')
+        draw.ellipse((2,43,20,61),fill=color)
     return tile.tobytes()
 
 
@@ -228,7 +229,9 @@ def build_card(tray):
             if offline_since is None:
                 offline_since = time.monotonic()
             color = '#ffc338' if time.monotonic()-offline_since < 15 else '#f74754'
-        pixels = cache.get(url) if view else None
+        if not tray.cfg.data.get('tray_indicator',True):
+            color = None
+        pixels = cache.get(url) if view and tray.cfg.data.get('tray_avatar',True) else None
         icon_key = (color, url, pixels is not None)
         if icon_key != last_icon:
             data = tray_pixels(base, color, pixels)
